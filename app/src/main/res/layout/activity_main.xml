@@ -79,7 +79,76 @@
             android:background="#1E1E1E"
             android:padding="10dp"
             android:layout_marginTop="4dp"
-            android:layout_marginBottom="14dp" />
+            android:layout_marginBottom="6dp" />
+
+        <!-- CLAVIER MORSE DÉDIÉ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:layout_marginBottom="14dp">
+
+            <Button
+                android:id="@+id/btnKeyDot"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="."
+                android:textSize="22sp"
+                android:textStyle="bold"
+                android:backgroundTint="#263238"
+                android:layout_marginEnd="4dp" />
+
+            <Button
+                android:id="@+id/btnKeyDash"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                android:backgroundTint="#263238"
+                android:layout_marginEnd="4dp" />
+
+            <Button
+                android:id="@+id/btnKeySpace"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.2"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="Lettre"
+                android:textSize="12sp"
+                android:backgroundTint="#37474F"
+                android:layout_marginEnd="4dp" />
+
+            <Button
+                android:id="@+id/btnKeySlash"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.2"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="/ Mot"
+                android:textSize="12sp"
+                android:backgroundTint="#37474F"
+                android:layout_marginEnd="4dp" />
+
+            <Button
+                android:id="@+id/btnKeyBack"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="⌫"
+                android:textSize="16sp"
+                android:backgroundTint="#4E342E" />
+        </LinearLayout>
 
         <!-- RÉGLAGES VITESSE, FRÉQUENCE & FSK -->
         <LinearLayout
