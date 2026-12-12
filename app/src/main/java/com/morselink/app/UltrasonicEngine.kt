@@ -16,16 +16,22 @@ class UltrasonicEngine {
     companion object {
         private const val SAMPLE_RATE = 44100
         private const val BLOCK_SAMPLES = 882 // 20 ms
+        private const val FSK_SHIFT_HZ = 600.0
     }
 
     @Volatile
     private var isListening = false
     private var listenThread: Thread? = null
 
+    private fun getOffFreq(freqHz: Double): Double {
+        return if (freqHz > 1500.0) freqHz - FSK_SHIFT_HZ else freqHz + FSK_SHIFT_HZ
+    }
+
     fun transmitMorse(
         morse: String,
         freqHz: Double,
         unitMs: Long,
+        useFsk: Boolean,
         isCancelled: () -> Boolean,
         onStateChange: (Boolean) -> Unit
     ) {
@@ -53,14 +59,20 @@ class UltrasonicEngine {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
+        val freqOff = getOffFreq(freqHz)
         val dotBuf = generateTone(freqHz, unitMs)
         val dashBuf = generateTone(freqHz, unitMs * 3)
-        val intraGap = ShortArray((SAMPLE_RATE * unitMs / 1000).toInt())
-        val letterGap = ShortArray((SAMPLE_RATE * unitMs * 2 / 1000).toInt())
-        val wordGap = ShortArray((SAMPLE_RATE * unitMs * 4 / 1000).toInt())
+
+        val intraGap = if (useFsk) generateTone(freqOff, unitMs) else ShortArray((SAMPLE_RATE * unitMs / 1000).toInt())
+        val letterGap = if (useFsk) generateTone(freqOff, unitMs * 2) else ShortArray((SAMPLE_RATE * unitMs * 2 / 1000).toInt())
+        val wordGap = if (useFsk) generateTone(freqOff, unitMs * 4) else ShortArray((SAMPLE_RATE * unitMs * 4 / 1000).toInt())
 
         track.play()
         try {
+            if (useFsk) {
+                // Courte porteuse de repos (200 ms) pour caler le récepteur
+                track.write(generateTone(freqOff, 200), 0, (SAMPLE_RATE * 200 / 1000))
+            }
             for (ch in morse) {
                 if (isCancelled()) break
                 when (ch) {
@@ -116,6 +128,7 @@ class UltrasonicEngine {
     @SuppressLint("MissingPermission")
     fun startListening(
         freqHz: Double,
+        useFsk: Boolean,
         getSensitivity: () -> Int,
         onDetection: (isOn: Boolean, snr: Float) -> Unit
     ) {
@@ -154,9 +167,10 @@ class UltrasonicEngine {
             }
 
             val audioBuf = ShortArray(BLOCK_SAMPLES)
+            val freqOff = getOffFreq(freqHz)
             recorder.startRecording()
 
-            var smoothedSnr = 0f
+            var smoothedRatio = 0f
             var isSignalOn = false
             var lowFramesCount = 0
 
@@ -164,29 +178,37 @@ class UltrasonicEngine {
                 while (isListening) {
                     val read = recorder.read(audioBuf, 0, BLOCK_SAMPLES)
                     if (read == BLOCK_SAMPLES) {
-                        val targetMag = goertzelMagnitude(audioBuf, freqHz)
-                        val noiseLow = goertzelMagnitude(audioBuf, freqHz - 800.0)
-                        val noiseHigh = goertzelMagnitude(audioBuf, freqHz + 800.0)
-                        val noiseFloor = ((noiseLow + noiseHigh) / 2.0).coerceAtLeast(1.0)
-                        val rawSnr = (targetMag / noiseFloor).toFloat()
-
-                        // Lissage exponentiel pour éviter les décrochages brutaux
-                        smoothedSnr = if (smoothedSnr == 0f) rawSnr else (smoothedSnr * 0.55f + rawSnr * 0.45f)
-
+                        val magOn = goertzelMagnitude(audioBuf, freqHz)
                         val sens = getSensitivity().coerceIn(0, 100)
-                        val onThreshold = 8.5f - (sens / 100f) * 6.5f   // entre 8.5x et 2.0x
-                        val offThreshold = onThreshold * 0.55f          // hystérésis pour maintenir le trait
                         val minAbsEnergy = 2000.0 - (sens / 100.0) * 1700.0
 
+                        val rawRatio = if (useFsk) {
+                            val magOff = goertzelMagnitude(audioBuf, freqOff).coerceAtLeast(1.0)
+                            (magOn / magOff).toFloat()
+                        } else {
+                            val noiseLow = goertzelMagnitude(audioBuf, (freqHz - 800.0).coerceAtLeast(100.0))
+                            val noiseHigh = goertzelMagnitude(audioBuf, (freqHz + 800.0).coerceAtMost(21500.0))
+                            val noiseFloor = ((noiseLow + noiseHigh) / 2.0).coerceAtLeast(1.0)
+                            (magOn / noiseFloor).toFloat()
+                        }
+
+                        smoothedRatio = if (smoothedRatio == 0f) rawRatio else (smoothedRatio * 0.5f + rawRatio * 0.5f)
+
+                        val onThreshold = if (useFsk) {
+                            3.0f - (sens / 100f) * 1.6f // entre 3.0x et 1.4x
+                        } else {
+                            8.5f - (sens / 100f) * 6.5f // entre 8.5x et 2.0x
+                        }
+                        val offThreshold = if (useFsk) 0.9f else onThreshold * 0.55f
+
                         if (!isSignalOn) {
-                            if (smoothedSnr > onThreshold && targetMag > minAbsEnergy) {
+                            if (smoothedRatio > onThreshold && magOn > minAbsEnergy) {
                                 isSignalOn = true
                                 lowFramesCount = 0
                             }
                         } else {
-                            if (smoothedSnr < offThreshold || targetMag < minAbsEnergy * 0.5) {
+                            if (smoothedRatio < offThreshold || magOn < minAbsEnergy * 0.5) {
                                 lowFramesCount++
-                                // Maintien de 3 blocs (60 ms) avant de couper un trait
                                 if (lowFramesCount >= 3) {
                                     isSignalOn = false
                                     lowFramesCount = 0
@@ -196,7 +218,7 @@ class UltrasonicEngine {
                             }
                         }
 
-                        onDetection(isSignalOn, smoothedSnr)
+                        onDetection(isSignalOn, smoothedRatio)
                     }
                 }
             } finally {
