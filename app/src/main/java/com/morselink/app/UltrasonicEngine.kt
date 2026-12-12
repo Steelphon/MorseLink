@@ -98,7 +98,7 @@ class UltrasonicEngine {
     private fun generateTone(freqHz: Double, durationMs: Long): ShortArray {
         val count = (SAMPLE_RATE * durationMs / 1000).toInt()
         val samples = ShortArray(count)
-        val rampSamples = minOf((SAMPLE_RATE * 0.005).toInt(), count / 4) // 5 ms anti-clic
+        val rampSamples = minOf((SAMPLE_RATE * 0.005).toInt(), count / 4)
 
         for (i in 0 until count) {
             val angle = 2.0 * PI * i * freqHz / SAMPLE_RATE
@@ -156,6 +156,10 @@ class UltrasonicEngine {
             val audioBuf = ShortArray(BLOCK_SAMPLES)
             recorder.startRecording()
 
+            var smoothedSnr = 0f
+            var isSignalOn = false
+            var lowFramesCount = 0
+
             try {
                 while (isListening) {
                     val read = recorder.read(audioBuf, 0, BLOCK_SAMPLES)
@@ -164,15 +168,35 @@ class UltrasonicEngine {
                         val noiseLow = goertzelMagnitude(audioBuf, freqHz - 800.0)
                         val noiseHigh = goertzelMagnitude(audioBuf, freqHz + 800.0)
                         val noiseFloor = ((noiseLow + noiseHigh) / 2.0).coerceAtLeast(1.0)
-                        val snr = (targetMag / noiseFloor).toFloat()
+                        val rawSnr = (targetMag / noiseFloor).toFloat()
 
-                        // Sensibilité 0..100 -> seuil SNR entre 10.0 (strict) et 2.2 (très sensible)
+                        // Lissage exponentiel pour éviter les décrochages brutaux
+                        smoothedSnr = if (smoothedSnr == 0f) rawSnr else (smoothedSnr * 0.55f + rawSnr * 0.45f)
+
                         val sens = getSensitivity().coerceIn(0, 100)
-                        val snrThreshold = 10.0f - (sens / 100f) * 7.8f
-                        val minAbsEnergy = 2500.0 - (sens / 100.0) * 2000.0
+                        val onThreshold = 8.5f - (sens / 100f) * 6.5f   // entre 8.5x et 2.0x
+                        val offThreshold = onThreshold * 0.55f          // hystérésis pour maintenir le trait
+                        val minAbsEnergy = 2000.0 - (sens / 100.0) * 1700.0
 
-                        val detected = snr > snrThreshold && targetMag > minAbsEnergy
-                        onDetection(detected, snr)
+                        if (!isSignalOn) {
+                            if (smoothedSnr > onThreshold && targetMag > minAbsEnergy) {
+                                isSignalOn = true
+                                lowFramesCount = 0
+                            }
+                        } else {
+                            if (smoothedSnr < offThreshold || targetMag < minAbsEnergy * 0.5) {
+                                lowFramesCount++
+                                // Maintien de 3 blocs (60 ms) avant de couper un trait
+                                if (lowFramesCount >= 3) {
+                                    isSignalOn = false
+                                    lowFramesCount = 0
+                                }
+                            } else {
+                                lowFramesCount = 0
+                            }
+                        }
+
+                        onDetection(isSignalOn, smoothedSnr)
                     }
                 }
             } finally {
