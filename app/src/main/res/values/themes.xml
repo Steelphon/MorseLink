@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.MorseLink" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#1E88E5</item>
+        <item name="colorPrimaryVariant">#1565C0</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#00ACC1</item>
+        <item name="android:statusBarColor">#121212</item>
+    </style>
+</resources>
