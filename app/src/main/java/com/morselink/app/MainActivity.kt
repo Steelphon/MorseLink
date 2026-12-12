@@ -30,7 +30,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etText: EditText
     private lateinit var etMorse: EditText
     private lateinit var spinnerSpeed: Spinner
-    private lateinit var spinnerFreq: Spinner
+    private lateinit var etFreqHz: EditText
+    private lateinit var cbFsk: CheckBox
     private lateinit var btnTxFlash: Button
     private lateinit var btnTxSound: Button
     private lateinit var btnRxCamera: Button
@@ -94,7 +95,8 @@ class MainActivity : AppCompatActivity() {
         etText = findViewById(R.id.etText)
         etMorse = findViewById(R.id.etMorse)
         spinnerSpeed = findViewById(R.id.spinnerSpeed)
-        spinnerFreq = findViewById(R.id.spinnerFreq)
+        etFreqHz = findViewById(R.id.etFreqHz)
+        cbFsk = findViewById(R.id.cbFsk)
         btnTxFlash = findViewById(R.id.btnTxFlash)
         btnTxSound = findViewById(R.id.btnTxSound)
         btnRxCamera = findViewById(R.id.btnRxCamera)
@@ -120,17 +122,13 @@ class MainActivity : AppCompatActivity() {
     private fun setupSpinners() {
         val speeds = arrayOf("Vitesse : Lente (200 ms - Idéal Flash)", "Vitesse : Normale (120 ms)")
         spinnerSpeed.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, speeds)
-
-        val freqs = arrayOf("18.5 kHz (Ultrason optimal)", "19.2 kHz (Ultrason discret)", "1.2 kHz (Audible 20m+)")
-        spinnerFreq.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, freqs)
     }
 
     private fun getUnitMs(): Long = if (spinnerSpeed.selectedItemPosition == 0) 200L else 120L
 
-    private fun getSelectedFreqHz(): Double = when (spinnerFreq.selectedItemPosition) {
-        0 -> 18500.0
-        1 -> 19200.0
-        else -> 1200.0
+    private fun getSelectedFreqHz(): Double {
+        val raw = etFreqHz.text.toString().toDoubleOrNull() ?: 18500.0
+        return raw.coerceIn(300.0, 20500.0)
     }
 
     private fun setupTextSync() {
@@ -294,8 +292,11 @@ class MainActivity : AppCompatActivity() {
 
         val freq = getSelectedFreqHz()
         val unit = getUnitMs()
+        val useFsk = cbFsk.isChecked
+        val modeLabel = if (useFsk) "FSK" else "OOK"
+
         btnTxSound.text = "STOP Son"
-        tvStatus.text = "Émission audio à ${freq.toInt()} Hz..."
+        tvStatus.text = "Émission $modeLabel à ${freq.toInt()} Hz..."
 
         txJob = lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -303,6 +304,7 @@ class MainActivity : AppCompatActivity() {
                     morse = morse,
                     freqHz = freq,
                     unitMs = unit,
+                    useFsk = useFsk,
                     isCancelled = { !isActive },
                     onStateChange = { on -> runOnUiThread { setLed(on) } }
                 )
@@ -381,7 +383,6 @@ class MainActivity : AppCompatActivity() {
             val width = image.width
             val height = image.height
 
-            // Analyse du carré central (16% de la largeur/hauteur)
             val startX = (width * 0.42).toInt()
             val endX = (width * 0.58).toInt()
             val startY = (height * 0.42).toInt()
@@ -407,12 +408,10 @@ class MainActivity : AppCompatActivity() {
                     lumaInitialized = true
                 }
 
-                // Seuil delta dynamique selon la sensibilité (entre +65 et +10)
                 val sens = seekSensitivity.progress
                 val deltaThreshold = 65.0 - (sens / 100.0) * 55.0
                 val isLightOn = luma > (ambientLumaBaseline + deltaThreshold)
 
-                // Adaptation lente de la lumière ambiante quand le flash est éteint
                 if (!isLightOn) {
                     ambientLumaBaseline = ambientLumaBaseline * 0.96 + luma * 0.04
                 }
@@ -450,19 +449,23 @@ class MainActivity : AppCompatActivity() {
         isMicRxActive = true
         pulseDecoder.reset(getUnitMs())
         val freq = getSelectedFreqHz()
+        val useFsk = cbFsk.isChecked
+        val modeLabel = if (useFsk) "FSK" else "OOK"
+
         btnRxMic.text = "STOP Micro"
-        tvStatus.text = "Écoute ${freq.toInt()} Hz..."
+        tvStatus.text = "Écoute $modeLabel ${freq.toInt()} Hz..."
 
         startTickLoop()
 
         ultrasonicEngine.startListening(
             freqHz = freq,
+            useFsk = useFsk,
             getSensitivity = { seekSensitivity.progress },
-            onDetection = { isOn, snr ->
+            onDetection = { isOn, ratio ->
                 pulseDecoder.onSignalState(isOn, SystemClock.elapsedRealtime())
                 runOnUiThread {
                     setLed(isOn)
-                    tvStatus.text = "Micro ${freq.toInt()} Hz | SNR: ${"%.1f".format(snr)}x"
+                    tvStatus.text = "Micro $modeLabel ${freq.toInt()} Hz | Ratio: ${"%.1f".format(ratio)}x"
                 }
             }
         )
