@@ -29,6 +29,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var etText: EditText
     private lateinit var etMorse: EditText
+    private lateinit var btnKeyDot: Button
+    private lateinit var btnKeyDash: Button
+    private lateinit var btnKeySpace: Button
+    private lateinit var btnKeySlash: Button
+    private lateinit var btnKeyBack: Button
     private lateinit var spinnerSpeed: Spinner
     private lateinit var etFreqHz: EditText
     private lateinit var cbFsk: CheckBox
@@ -94,6 +99,11 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         etText = findViewById(R.id.etText)
         etMorse = findViewById(R.id.etMorse)
+        btnKeyDot = findViewById(R.id.btnKeyDot)
+        btnKeyDash = findViewById(R.id.btnKeyDash)
+        btnKeySpace = findViewById(R.id.btnKeySpace)
+        btnKeySlash = findViewById(R.id.btnKeySlash)
+        btnKeyBack = findViewById(R.id.btnKeyBack)
         spinnerSpeed = findViewById(R.id.spinnerSpeed)
         etFreqHz = findViewById(R.id.etFreqHz)
         cbFsk = findViewById(R.id.cbFsk)
@@ -155,7 +165,39 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun appendMorseToken(token: String) {
+        val updated = etMorse.text.toString() + token
+        etMorse.setText(updated)
+        etMorse.setSelection(updated.length)
+    }
+
     private fun setupButtons() {
+        btnKeyDot.setOnClickListener { appendMorseToken(".") }
+        btnKeyDash.setOnClickListener { appendMorseToken("-") }
+        btnKeySpace.setOnClickListener { appendMorseToken(" ") }
+
+        btnKeySlash.setOnClickListener {
+            val trimmed = etMorse.text.toString().trimEnd()
+            if (trimmed.isNotEmpty()) {
+                val updated = "$trimmed / "
+                etMorse.setText(updated)
+                etMorse.setSelection(updated.length)
+            }
+        }
+
+        btnKeyBack.setOnClickListener {
+            val current = etMorse.text.toString()
+            if (current.isNotEmpty()) {
+                val updated = if (current.endsWith(" / ")) {
+                    current.dropLast(3)
+                } else {
+                    current.dropLast(1)
+                }
+                etMorse.setText(updated)
+                etMorse.setSelection(updated.length)
+            }
+        }
+
         btnClear.setOnClickListener {
             isUpdatingText = true
             etText.setText("")
